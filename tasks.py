@@ -2,11 +2,11 @@ from aiogram.types import Message
 from aiogram.fsm.state import StatesGroup, State
 from aiogram import F
 from aiogram.fsm.context import FSMContext
-from __init__ import dp, add_task_to_db
 from keyboards import kb_accept, kb
 from database import get_active_tasks, get_archive_tasks, archive_task, delete_task
+from __init__ import add_task_to_db
 
-# Состояния для создания новой задачи
+
 class NewTask(StatesGroup):
     user_id = State()
     title = State()
@@ -14,91 +14,90 @@ class NewTask(StatesGroup):
     deadline = State()
     remind_before = State()
 
-# Состояния для редактирования задачи
-class UpdateTask(StatesGroup):
-    task_id = State()
-    title = State()
-    description = State()
-    deadline = State()
-    remind_before = State()
 
-# Начало создания задачи
-@dp.message(F.text == 'Добавить задачу')
-async def add_task_start(message: Message, state: FSMContext):
-    await state.update_data(user_id=message.from_user.id)
-    await state.set_state(NewTask.title)
-    await message.answer('Введите название задачи:')
+def register_tasks(dp):
 
-# Получение названия задачи
-@dp.message(NewTask.title)
-async def add_task_title(message: Message, state: FSMContext):
-    await state.update_data(title=message.text)
-    await state.set_state(NewTask.description)
-    await message.answer('Введите описание:')
+    @dp.message(F.text == 'Добавить задачу')
+    async def add_task_start(message: Message, state: FSMContext):
+        await state.update_data(user_id=message.from_user.id)
+        await state.set_state(NewTask.title)
+        await message.answer('Введите название задачи:')
 
-# Получение описания задачи
-@dp.message(NewTask.description)
-async def add_task_description(message: Message, state: FSMContext):
-    await state.update_data(description=message.text)
-    await state.set_state(NewTask.deadline)
-    await message.answer('Введите дату и время в формате ГГГГ-ММ-ДД ЧЧ:ММ:')
+    @dp.message(NewTask.title)
+    async def add_task_title(message: Message, state: FSMContext):
+        await state.update_data(title=message.text)
+        await state.set_state(NewTask.description)
+        await message.answer('Введите описание:')
 
-# Получение дедлайна
-@dp.message(NewTask.deadline)
-async def add_task_deadline(message: Message, state: FSMContext):
-    await state.update_data(deadline=message.text)
-    await state.set_state(NewTask.remind_before)
-    await message.answer('Введите время за которое надо напомнить (в минутах):')
+    @dp.message(NewTask.description)
+    async def add_task_description(message: Message, state: FSMContext):
+        await state.update_data(description=message.text)
+        await state.set_state(NewTask.deadline)
+        await message.answer('Введите дату и время в формате:\n`ГГГГ-ММ-ДД ЧЧ:ММ`', 
+                           parse_mode='Markdown')
 
-# Получение времени напоминания
-@dp.message(NewTask.remind_before)
-async def add_task_remind_before(message: Message, state: FSMContext):
-    await state.update_data(remind_before=int(message.text))
-    task_data = await state.get_data()
-    # Показываем пользователю все введенные данные для подтверждения
-    await message.answer(
-        f'Всё верно?\n'
-        f'{task_data["title"]}, {task_data["description"]}, сделать до {task_data["deadline"]}, напомнить за {task_data["remind_before"]} минут',
-        reply_markup=kb_accept
-    )
-    await state.clear()
+    @dp.message(NewTask.deadline)
+    async def add_task_deadline(message: Message, state: FSMContext):
+        await state.update_data(deadline=message.text)
+        await state.set_state(NewTask.remind_before)
+        await message.answer('За сколько минут до дедлайна напомнить?')
 
-# Подтверждение создания задачи
-@dp.message(F.text == 'Всё правильно!')
-async def confirm_task(message: Message, state: FSMContext):
-    task_data = await state.get_data()
-    if task_data:
-        await add_task_to_db(task_data)
-        await message.answer('Задача добавлена!', reply_markup=kb)
-    else:
-        await message.answer('Ошибка: данные не найдены', reply_markup=kb)
+    @dp.message(NewTask.remind_before)
+    async def add_task_remind_before(message: Message, state: FSMContext):
+        try:
+            remind_before = int(message.text)
+            if remind_before <= 0:
+                raise ValueError
+        except ValueError:
+            await message.answer('Пожалуйста, введите положительное число (минуты):')
+            return
 
-# Отмена создания задачи
-@dp.message(F.text == 'Не совсем')
-async def cancel_task(message: Message, state: FSMContext):
-    await state.clear()
-    await message.answer('Добавление задачи отменено', reply_markup=kb)
+        await state.update_data(remind_before=remind_before)
+        data = await state.get_data()
 
-# Показ активных задач
-@dp.message(F.text == 'Мои задачи')
-async def return_active_tasks(message: Message):
-    tasks = await get_active_tasks(message.from_user.id)
-    if tasks:
-        text = "Ваши задачи:\n"
-        for task in tasks:
-            text += f"\n- {task['title']}: {task['description']}\n  Дедлайн: {task['deadline']}\n"
-        await message.answer(text)
-    else:
-        await message.answer('У вас нет активных задач')
+        await message.answer(
+            f'Проверьте данные:\n\n'
+            f'Название: {data["title"]}\n'
+            f'Описание: {data["description"]}\n'
+            f'Дедлайн: {data["deadline"]}\n'
+            f'Напомнить за: {data["remind_before"]} минут',
+            reply_markup=kb_accept
+        )
 
-# Показ архива
-@dp.message(F.text == 'Архив')
-async def return_archive_tasks(message: Message):
-    tasks = await get_archive_tasks(message.from_user.id)
-    if tasks:
-        text = "Архив задач:\n"
-        for task in tasks:
-            text += f"\n- {task['title']}: {task['description']}\n  Дедлайн: {task['deadline']}\n"
-        await message.answer(text)
-    else:
-        await message.answer('Архив пуст')
+    @dp.message(F.text == 'Всё правильно!')
+    async def confirm_task(message: Message, state: FSMContext):
+        data = await state.get_data()
+        await state.clear()
+
+        if data and 'user_id' in data:
+            await add_task_to_db(data)
+            await message.answer('✅ Задача успешно добавлена!', reply_markup=kb)
+        else:
+            await message.answer('❌ Ошибка: данные не найдены', reply_markup=kb)
+
+    @dp.message(F.text == 'Не совсем')
+    async def cancel_task(message: Message, state: FSMContext):
+        await state.clear()
+        await message.answer('Добавление задачи отменено', reply_markup=kb)
+
+    @dp.message(F.text == 'Мои задачи')
+    async def return_active_tasks(message: Message):
+        tasks = await get_active_tasks(message.from_user.id)
+        if tasks:
+            text = "📋 **Ваши активные задачи:**\n"
+            for t in tasks:
+                text += f"\n• {t['title']}\n  {t['description'] or ''}\n  До: {t['deadline']}\n"
+            await message.answer(text, parse_mode='Markdown')
+        else:
+            await message.answer('У вас пока нет активных задач.')
+
+    @dp.message(F.text == 'Архив')
+    async def return_archive_tasks(message: Message):
+        tasks = await get_archive_tasks(message.from_user.id)
+        if tasks:
+            text = "📦 **Архив:**\n"
+            for t in tasks:
+                text += f"\n• {t['title']} — {t['deadline']}\n"
+            await message.answer(text)
+        else:
+            await message.answer('Архив пуст.')

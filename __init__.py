@@ -1,10 +1,5 @@
-from aiogram import Dispatcher, Bot
-from config import BOT_TOKEN
 import database
-
-# Создаем экземпляры бота и диспетчера
-bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher()
+from aiogram import Dispatcher, Bot
 
 # Функция для добавления задачи в базу данных
 async def add_task_to_db(task_data):

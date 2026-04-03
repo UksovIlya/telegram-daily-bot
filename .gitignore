@@ -9,12 +9,14 @@ venv/
 ENV/
 .venv
 
+
 # Database
 *.db
 *.sqlite
 *.sqlite3
 
 # Environment variables
+*
 .env
 
 # IDE
@@ -36,3 +38,4 @@ Thumbs.db
 *.swp
 *.swo
 *~
+.env
